@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.15.0 - 2026-12-28
+
+- Updated CI to build x64 and ARM64 binaries for Node.js 22, 24, and 26 on Linux, macOS, and Windows
+- Migrated tests to `node:test`, and upgraded to ESLint 10.
+- Added device path
+
+
 ## 4.14.2 - 2023-02-06 - Deprecated 🛑
 
 - Library is now deprecated. For help migrating, refer to the [documentation for `usb`](https://github.com/node-usb/node-usb#migrating-from-node-usb-detection)
