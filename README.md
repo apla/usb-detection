@@ -25,11 +25,10 @@ npm install usb-detection
 
 ## Install for Electron
 
-This module uses native extensions and needs to be compiled for your target version of Electron. Precompiled binaries for recent Node.js and Electron versions are built and published using [prebuild][] and can be installed automatically using [electron-rebuild][].
+CI builds binaries for Node.js 22, 24, and 26 on Linux, Windows, and macOS, each for x64 and ARM64. For Electron, use [electron-rebuild][] to compile the native extension for your target Electron version.
 
 See the [Electron docs for using native modules][electron-native-modules] to ensure your project is set up to correctly use the prebuilt binaries for your version of Electron.
 
-[prebuild]: https://github.com/prebuild/prebuild
 [electron-rebuild]: https://github.com/electron/electron-rebuild
 [electron-native-modules]: https://www.electronjs.org/docs/tutorial/using-native-node-modules
 
@@ -225,7 +224,7 @@ $ npm run rebuild --debug
 
 This assumes you also have everything on your system necessary to compile ANY native module for Node.js using [node-gyp](https://github.com/nodejs/node-gyp). This may not be the case, though, so please ensure the following requirements are satisfied before filing an issue about "does not install".
 
-If you are developing locally, you should use [Node.js v14](https://nodejs.org), but if you are just trying to install usb-detection, you should be able to compile from source using any supported version of Node.
+For local development, use the latest patch release of [Node.js](https://nodejs.org) 22, 24, or 26. Run `npm ci` to install dependencies and `npm run rebuild` to compile from source.
 
 ### Windows
 
