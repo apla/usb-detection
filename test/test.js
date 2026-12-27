@@ -1,185 +1,58 @@
-var path = require('path');
+const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+const path = require('node:path');
+const { after, before, describe, it } = require('node:test');
+const assertDevice = require('./lib/assert-device');
+const usb = require('../');
 
-var chai = require('chai');
-var expect = require('chai').expect;
-var chalk = require('chalk');
-var commandRunner = require('./lib/command-runner');
-var ChildExecutor = require('./lib/child-executor');
-var getSetTimeoutPromise = require('./lib/set-timeout-promise-helper');
+describe('find', { timeout: 10000 }, () => {
+	before(() => usb.startMonitoring());
+	after(() => usb.stopMonitoring());
 
-// The plugin to test
-var usbDetect = require('../');
-
-const MANUAL_INTERACTION_TIMEOUT = 10000;
-
-// We just look at the keys of this device object
-var DEVICE_OBJECT_FIXTURE = {
-	locationId: 0,
-	vendorId: 5824,
-	productId: 1155,
-	deviceName: 'Teensy USB Serial (COM3)',
-	manufacturer: 'PJRC.COM, LLC.',
-	serialNumber: '',
-	deviceAddress: 11
-};
-
-function once(eventName) {
-	return new Promise(function(resolve) {
-		usbDetect.on(eventName, function(device) {
-			resolve(device);
-		});
-	});
-}
-
-function testDeviceShape(device) {
-	expect(device)
-		.to.have.all.keys(DEVICE_OBJECT_FIXTURE)
-		.that.is.an('object');
-}
-
-describe('usb-detection', function() {
-	describe('API', function() {
-		beforeAll(function() {
-			usbDetect.startMonitoring();
-		});
-
-		afterAll(function() {
-			usbDetect.stopMonitoring();
-		});
-
-		describe('`.find`', function() {
-			var testArrayOfDevicesShape = function(devices) {
-				expect(devices.length).to.be.greaterThan(0);
-				devices.forEach(function(device) {
-					testDeviceShape(device);
-				});
-			};
-
-			it('should find some usb devices', function(done) {
-				usbDetect.find(function(err, devices) {
-					testArrayOfDevicesShape(devices);
-					expect(err).to.equal(undefined);
-					done();
-				});
-			});
-
-			it('should return a promise when vid and pid are given', async function(done) {
-				const devices = await usbDetect.find();
-				usbDetect.find(devices[0].vendorId, devices[0].productId)
-					.then(function(devicesFromTestedFunction) {
-						testArrayOfDevicesShape(devicesFromTestedFunction);
-						expect(devicesFromTestedFunction.length).to.be.greaterThan(0);
-						// Should find a subset of USB devices. We assume you have many USB devices connected
-						expect(devicesFromTestedFunction.length).to.be.lessThan(devices.length);
-					})
-					.then(done)
-					.catch(done.fail);
-			});
-
-			it('should return a promise when vid is given', async function(done) {
-				const devices = await usbDetect.find();
-
-				const vendorIdMap = {};
-				devices.forEach((device => {
-					vendorIdMap[device.vendorId] = device.vendorId;
-				}));
-				// We assume you have many USB devices connected from different vendors (at least 2)
-				expect(Object.keys(vendorIdMap).length).to.be.greaterThan(1, 'Unable to get correct result from test because USB devices connected to host all have the same vendorId (need at least 2 devices from different vendors).');
-
-				usbDetect.find(devices[0].vendorId)
-					.then(function(devicesFromTestedFunction) {
-						testArrayOfDevicesShape(devicesFromTestedFunction);
-						expect(devicesFromTestedFunction.length).to.be.greaterThan(0);
-						// Should find a subset of USB devices. We assume you have many USB devices connected
-						expect(devicesFromTestedFunction.length).to.be.lessThan(devices.length);
-					})
-					.then(done)
-					.catch(done.fail);
-			});
-
-
-			it('should return a promise', function(done) {
-				usbDetect.find()
-					.then(function(devices) {
-						testArrayOfDevicesShape(devices);
-					})
-					.then(done)
-					.catch(done.fail);
-			});
-		});
-
-		describe('Events `.on`', function() {
-			it('should listen to device add/insert', function(done) {
-				console.log(chalk.black.bgCyan('Add/Insert a USB device'));
-				once('add')
-					.then(function(device) {
-						testDeviceShape(device);
-					})
-					.then(done)
-					.catch(done.fail);
-			}, MANUAL_INTERACTION_TIMEOUT);
-
-			it('should listen to device remove', function(done) {
-				console.log(chalk.black.bgCyan('Remove a USB device'));
-				once('remove')
-					.then(function(device) {
-						testDeviceShape(device);
-					})
-					.then(done)
-					.catch(done.fail);
-			}, MANUAL_INTERACTION_TIMEOUT);
-
-			it('should listen to device change', function(done) {
-				console.log(chalk.black.bgCyan('Add/Insert or Remove a USB device'));
-				once('change')
-					.then(function(device) {
-						testDeviceShape(device);
-					})
-					.then(done)
-					.catch(done.fail);
-			}, MANUAL_INTERACTION_TIMEOUT);
-		});
+	it('passes the same devices to the callback and promise', async t => {
+		const callback = t.mock.fn();
+		const devices = await usb.find(callback);
+		assert.equal(callback.mock.callCount(), 1);
+		assert.deepEqual(callback.mock.calls[0].arguments, [undefined, devices]);
 	});
 
-	describe('can exit gracefully', () => {
-		it('when requiring package (no side-effects)', (done) => {
-			commandRunner(`node ${path.join(__dirname, './fixtures/requiring-exit-gracefully.js')}`)
-				.then(done)
-				.catch((resultInfo) => {
-					done.fail(resultInfo.err);
-				});
-		});
-
-		it('after `startMonitoring` then `stopMonitoring`', (done) => {
-			commandRunner(`node ${path.join(__dirname, './fixtures/start-stop-monitoring-exit-gracefully.js')}`)
-				.then(done)
-				.catch((resultInfo) => {
-					done.fail(resultInfo.err);
-				});
-		});
-
-		it('after `startMonitoring` then an async delayed `stopMonitoring`', (done) => {
-			commandRunner(`node ${path.join(__dirname, './fixtures/start-delayed-stop-monitoring-exit-gracefully.js')}`)
-				.then(done)
-				.catch((resultInfo) => {
-					done.fail(resultInfo.err);
-				});
-		});
-
-		it('when SIGINT (Ctrl + c) after `startMonitoring`', (done) => {
-			const executor = new ChildExecutor();
-
-			executor.exec(`node ${path.join(__dirname, './fixtures/sigint-after-start-monitoring-exit-gracefully.js')}`)
-				.then(done)
-				.catch((resultInfo) => {
-					done.fail(resultInfo.err);
-				});
-
-			getSetTimeoutPromise(100)
-				.then(() => {
-					executor.child.kill('SIGINT');
-				})
-				.catch(done.fail);
-		});
+	it('returns a promise for an array of devices', async () => {
+		const result = usb.find();
+		assert.ok(result instanceof Promise);
+		const devices = await result;
+		assert.ok(Array.isArray(devices));
+		devices.forEach(assertDevice);
 	});
+
+	for(const keys of [['vendorId'], ['vendorId', 'productId']]) {
+		it(`filters by ${keys.join(' and ')}`, async () => {
+			const devices = await usb.find();
+			// Exercise the filter even on runners without attached devices.
+			const sample = devices.find(device => keys.every(key => device[key] > 0)) ||
+				{ vendorId: 0xffff, productId: 0xffff };
+			const expected = devices.filter(device => keys.every(key => device[key] === sample[key]));
+			const matches = await usb.find(...keys.map(key => sample[key]));
+			assert.equal(matches.length, expected.length);
+			for(const device of matches) {
+				assertDevice(device);
+				for(const key of keys) {
+					assert.equal(device[key], sample[key]);
+				}
+			}
+		});
+	}
+});
+
+describe('process exits cleanly', () => {
+	function runFixture(name) {
+		const script = path.join(__dirname, 'fixtures', `${name}-exit-gracefully.js`);
+		execFileSync(process.execPath, [script], { timeout: 10000, killSignal: 'SIGKILL' });
+	}
+
+	it('after loading the package', () => runFixture('requiring'));
+	it('after stopping monitoring', () => runFixture('start-stop-monitoring'));
+	it('after a delayed stop', () => runFixture('start-delayed-stop-monitoring'));
+	// Windows process.kill terminates the child without delivering SIGINT.
+	it('on SIGINT while monitoring', { skip: process.platform === 'win32' },
+		() => runFixture('sigint-after-start-monitoring'));
 });

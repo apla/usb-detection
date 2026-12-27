@@ -1,27 +1,11 @@
-{
-	"env": {
-		"node": true,
-		"es6": true
+const globals = require('globals');
+
+module.exports = [{
+	languageOptions: {
+		sourceType: 'commonjs',
+		globals: globals.node
 	},
-	"parserOptions": {
-		"ecmaFeatures": {
-			"arrowFunctions": true,
-			"blockBindings": true,
-			"classes": true,
-			"defaultParams": true,
-			"destructuring": true,
-			"forOf": true,
-			"generators": true,
-			"modules": true,
-			"objectLiteralComputedProperties": true,
-			"objectLiteralShorthandMethods": true,
-			"objectLiteralShorthandProperties": true,
-			"spread": true,
-			"templateStrings": true,
-			"unicodeCodePointEscapes": true
-		},
-	},
-	"rules": {
+	rules: {
 		//
 		//Possible Errors
 		//
@@ -87,6 +71,9 @@
 			"while": { "after": false }
 		} }],
 		"space-unary-ops": [1, {"words": true, "nonwords": false}],
-		"wrap-regex": 2,
+		"wrap-regex": 2
 	}
-}
+}, {
+	files: ['test/**/*.js'],
+	rules: { 'no-console': 'off' }
+}];

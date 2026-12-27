@@ -42,9 +42,8 @@ jobs:
           npm ci --ignore-scripts
           npm run rebuild
 
-      # The full test suite requires physically connecting USB devices.
-      - name: Load the native addon
-        run: node -e "require('.')"
+      - name: Run automated tests
+        run: npm test
 
       - name: Package the binary for prebuild-install
         shell: bash

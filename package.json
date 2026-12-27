@@ -9,9 +9,10 @@
     "node-gyp": "node-gyp",
     "install": "prebuild-install || node-gyp rebuild",
     "prepublishOnly": "npm run validate",
-    "lint": "eslint **/*.js",
+    "lint": "eslint index.js test",
     "validate": "npm run lint && npm test",
-    "test": "jasmine ./test/test.js",
+    "test": "node --test test/test.js",
+    "test:manual": "node --test test/manual.js",
     "rebuild": "node-gyp rebuild"
   },
   "repository": {
@@ -46,10 +47,8 @@
     "prebuild-install": "^7.0.1"
   },
   "devDependencies": {
-    "chai": "^4.1.2",
-    "chalk": "^2.4.1",
-    "eslint": "^4.19.1",
-    "jasmine": "^3.1.0",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
     "node-gyp": "^13.2.0"
   }
 }

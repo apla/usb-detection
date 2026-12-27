@@ -250,10 +250,10 @@ sudo apt-get install libudev-dev
 
 # Testing
 
-We have a suite of Mocha/Chai tests.
-
-The tests require some manual interaction of plugging/unplugging a USB device. Follow the cyan background text instructions.
+Run the automated tests with Node's built-in test runner. These also run in CI and do not require a USB device.
 
 ```sh
 npm test
 ```
+
+To test USB events, run `npm run test:manual` and follow the prompts to connect and disconnect a USB device.
