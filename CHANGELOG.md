@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.15.1 - 2026-12-28
+
+- Fixed a macOS race condition that could prevent Node.js from exiting when `stopMonitoring()` was called immediately after `startMonitoring()`.
+
+
 ## 4.15.0 - 2026-12-28
 
 - Updated CI to build x64 and ARM64 binaries for Node.js 22, 24, and 26 on Linux, macOS, and Windows
