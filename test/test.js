@@ -51,6 +51,8 @@ describe('process exits cleanly', () => {
 
 	it('after loading the package', () => runFixture('requiring'));
 	it('after stopping monitoring', () => runFixture('start-stop-monitoring'));
+	it('after rapid macOS monitoring restarts', { skip: process.platform !== 'darwin' },
+		() => runFixture('restart-monitoring'));
 	it('after a delayed stop', () => runFixture('start-delayed-stop-monitoring'));
 	// Windows process.kill terminates the child without delivering SIGINT.
 	it('on SIGINT while monitoring', { skip: process.platform === 'win32' },
