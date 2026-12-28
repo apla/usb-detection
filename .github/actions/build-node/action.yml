@@ -1,0 +1,56 @@
+name: Build Node addon
+description: Rebuild, test and package the native addon for one Node.js version.
+inputs:
+  node-version:
+    description: Node.js major version
+    required: true
+  architecture:
+    description: Native runner architecture
+    required: true
+  install:
+    description: Restore the npm cache and install shared dependencies on the first build
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7
+      with:
+        node-version: ${{ inputs.node-version }}
+        architecture: ${{ inputs.architecture }}
+        cache: ${{ inputs.install == 'true' && 'npm' || '' }}
+        package-manager-cache: false
+
+    - name: Verify Node version and architecture
+      shell: bash
+      env:
+        EXPECTED_NODE: ${{ inputs.node-version }}
+        EXPECTED_ARCH: ${{ inputs.architecture }}
+      run: |
+        node -e '
+          const assert = require("node:assert/strict");
+          assert.equal(process.versions.node.split(".")[0], process.env.EXPECTED_NODE);
+          assert.equal(process.arch, process.env.EXPECTED_ARCH);
+        '
+
+    - name: Install shared dependencies
+      if: inputs.install == 'true'
+      shell: bash
+      run: npm ci --ignore-scripts
+
+    - name: Build and test
+      shell: bash
+      run: |
+        npm run rebuild
+        npm test
+
+    - name: Package the binary for prebuild-install
+      shell: bash
+      run: |
+        # prebuild-install omits the npm scope from release asset names.
+        archive=$(node -p '
+          const { name, version } = require("./package.json");
+          [name.split("/").pop(), "v" + version, "node", "v" + process.versions.modules,
+            process.platform, process.arch].join("-") + ".tar.gz"
+        ')
+        mkdir -p prebuilds
+        tar -czf "prebuilds/$archive" build/Release/detection.node

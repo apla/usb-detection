@@ -7,11 +7,10 @@ permissions:
 
 jobs:
   build:
-    name: Node ${{ matrix.node }} / ${{ matrix.target.os }} / ${{ matrix.target.arch }}
+    name: Build / ${{ matrix.target.os }} / ${{ matrix.target.arch }}
     runs-on: ${{ matrix.target.os }}
     strategy:
       matrix:
-        node: ['22', '24', '26']
         target:
           - { os: ubuntu-24.04, arch: x64 }
           - { os: ubuntu-24.04-arm, arch: arm64 }
@@ -22,14 +21,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: ${{ matrix.node }}
-          architecture: ${{ matrix.target.arch }}
-          cache: npm
-
-      - name: Verify Node architecture
-        run: node -e "require('node:assert').strictEqual(process.arch, '${{ matrix.target.arch }}')"
 
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
@@ -37,46 +28,38 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libudev-dev
 
-      - name: Build from source
-        run: |
-          npm ci --ignore-scripts
-          npm run rebuild
+      - name: Install dependencies and build Node 24
+        uses: ./.github/actions/build-node
+        with:
+          node-version: '24'
+          architecture: ${{ matrix.target.arch }}
+          install: 'true'
 
-      - name: Run automated tests
-        run: npm test
+      - name: Lint
+        if: matrix.target.os == 'ubuntu-24.04'
+        run: npm run lint
 
-      - name: Package the binary for prebuild-install
-        shell: bash
-        run: |
-          # prebuild-install omits the npm scope from release asset names.
-          archive=$(node -p '
-            const { name, version } = require("./package.json");
-            [name.split("/").pop(), "v" + version, "node", "v" + process.versions.modules,
-              process.platform, process.arch].join("-") + ".tar.gz"
-          ')
-          mkdir -p prebuilds
-          tar -czf "prebuilds/$archive" build/Release/detection.node
+      - name: Build Node 22
+        uses: ./.github/actions/build-node
+        with:
+          node-version: '22'
+          architecture: ${{ matrix.target.arch }}
+
+      - name: Build Node 26
+        uses: ./.github/actions/build-node
+        with:
+          node-version: '26'
+          architecture: ${{ matrix.target.arch }}
 
       - uses: actions/upload-artifact@v7
         with:
-          name: prebuilds-${{ matrix.target.os }}-${{ matrix.target.arch }}-${{ matrix.node }}
+          name: prebuilds-${{ matrix.target.os }}-${{ matrix.target.arch }}
           path: prebuilds/*.tar.gz
           if-no-files-found: error
 
-  check:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          cache: npm
-      - run: npm ci --ignore-scripts
-      - run: npm run lint
-
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [check, build]
+    needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
