@@ -36,7 +36,6 @@ static io_iterator_t gAddedIter;
 static CFRunLoopRef gRunLoop;
 
 static CFMutableDictionaryRef matchingDict;
-static CFRunLoopSourceRef runLoopSource;
 
 static uv_work_t work_req;
 static uv_signal_t term_signal;
@@ -48,7 +47,12 @@ static uv_cond_t notifyDeviceHandled;
 
 static bool deviceHandled = true;
 
+// Only the Node thread changes the lifecycle. The worker reads isRunning
+// and publishes gRunLoop under notify_mutex.
 static bool isRunning = false;
+static bool stopping = false;
+static bool restartRequested = false;
+static int handlesClosing = 0;
 
 /**********************************
  * Local Helper Functions protoypes
@@ -330,6 +334,10 @@ static void DeviceAdded(void *refCon, io_iterator_t iterator) {
 }
 
 void Start() {
+	if(stopping) {
+		restartRequested = true;
+		return;
+	}
 	if(isRunning) {
 		return;
 	}
@@ -341,26 +349,33 @@ void Start() {
 	uv_signal_init(uv_default_loop(), &term_signal);
 	uv_signal_init(uv_default_loop(), &int_signal);
 	uv_cond_init(&notifyDeviceHandled);
+	uv_signal_start(&int_signal, cbTerminate, SIGINT);
+	uv_signal_start(&term_signal, cbTerminate, SIGTERM);
 
 	uv_queue_work(uv_default_loop(), &work_req, cbWork, cbAfter);
 }
 
 void Stop() {
+	restartRequested = false;
 	if(!isRunning) {
 		return;
 	}
 
-	isRunning = false;
-
-	uv_mutex_destroy(&notify_mutex);
+	stopping = true;
 	uv_signal_stop(&int_signal);
 	uv_signal_stop(&term_signal);
-	uv_close((uv_handle_t *) &async_handler, NULL);
-	uv_cond_destroy(&notifyDeviceHandled);
 
-	if (gRunLoop) {
-		CFRunLoopStop(gRunLoop);
+	uv_mutex_lock(&notify_mutex);
+	isRunning = false;
+	if(gRunLoop) {
+		// A direct CFRunLoopStop is lost if the worker has published its
+		// loop but hasn't entered CFRunLoopRun yet. Queue it on the loop.
+		CFRunLoopPerformBlock(gRunLoop, kCFRunLoopDefaultMode, ^{
+			CFRunLoopStop(CFRunLoopGetCurrent());
+		});
+		CFRunLoopWakeUp(gRunLoop);
 	}
+	uv_mutex_unlock(&notify_mutex);
 }
 
 void InitDetection() {
@@ -414,7 +429,7 @@ void EIO_Find(uv_work_t* req) {
 
 static void WaitForDeviceHandled() {
 	uv_mutex_lock(&notify_mutex);
-	if(deviceHandled == false) {
+	while(!deviceHandled) {
 		uv_cond_wait(&notifyDeviceHandled, &notify_mutex);
 	}
 	deviceHandled = false;
@@ -429,49 +444,61 @@ static void SignalDeviceHandled() {
 }
 
 static void cbWork(uv_work_t *req) {
-	// We have this check in case we `Stop` before this thread starts,
-	// otherwise the process will hang
+	uv_mutex_lock(&notify_mutex);
 	if(!isRunning) {
+		uv_mutex_unlock(&notify_mutex);
 		return;
 	}
-
-	uv_signal_start(&int_signal, cbTerminate, SIGINT);
-	uv_signal_start(&term_signal, cbTerminate, SIGTERM);
-
-	runLoopSource = IONotificationPortGetRunLoopSource(gNotifyPort);
-
 	gRunLoop = CFRunLoopGetCurrent();
+	uv_mutex_unlock(&notify_mutex);
+
+	CFRunLoopSourceRef runLoopSource = IONotificationPortGetRunLoopSource(gNotifyPort);
 	CFRunLoopAddSource(gRunLoop, runLoopSource, kCFRunLoopDefaultMode);
+	CFRunLoopRun();
+	CFRunLoopRemoveSource(gRunLoop, runLoopSource, kCFRunLoopDefaultMode);
 
-	// Creating `gRunLoop` can take some cycles so we also need this second
-	// `isRunning` check here because it happens at a future time
-	if(isRunning) {
-		// Start the run loop. Now we'll receive notifications.
-		CFRunLoopRun();
-	}
+	uv_mutex_lock(&notify_mutex);
+	gRunLoop = NULL;
+	uv_mutex_unlock(&notify_mutex);
+}
 
-	// The `CFRunLoopRun` is a blocking call so we also need this second
-	// `isRunning` check here because it happens at a future time
-	if(isRunning) {
-		// We should never get here while running
-		DEBUG_LOG("Unexpectedly back from CFRunLoopRun()!\n");
+static void cbClosed(uv_handle_t *handle) {
+	if(--handlesClosing == 0) {
+		stopping = false;
+		if(restartRequested) {
+			restartRequested = false;
+			Start();
+		}
 	}
 }
 
 static void cbAfter(uv_work_t *req, int status) {
-	Stop();
+	if(isRunning) {
+		Stop();
+	}
+	// No more worker callbacks can send notifications or wait for Node.
+	if(!deviceHandled && !isAdded) {
+		delete currentItem;
+	}
+	deviceHandled = true;
+	uv_cond_destroy(&notifyDeviceHandled);
+	uv_mutex_destroy(&notify_mutex);
+	handlesClosing = 3;
+	uv_close((uv_handle_t *) &async_handler, cbClosed);
+	uv_close((uv_handle_t *) &int_signal, cbClosed);
+	uv_close((uv_handle_t *) &term_signal, cbClosed);
 }
 
 static void cbAsync(uv_async_t *handle) {
-	if(!isRunning) {
-		return;
-	}
-
-	if(isAdded) {
-		NotifyAdded(currentItem);
-	}
-	else {
-		NotifyRemoved(currentItem);
+	// Drain in-flight notifications even during shutdown so the worker
+	// cannot remain blocked in WaitForDeviceHandled.
+	if(isRunning) {
+		if(isAdded) {
+			NotifyAdded(currentItem);
+		}
+		else {
+			NotifyRemoved(currentItem);
+		}
 	}
 
 	// Delete Item in case of removal
